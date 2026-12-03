@@ -323,6 +323,8 @@ export class ListTickets implements UseCase<ListTicketsInput, ListTicketsOutput>
         wonForItem,
         null,
         sellerNameById.get(ticket.sellerId) ?? null,
+        draw?.winningNumber ?? null,
+        isValid ? evaluation.lines : null,
       );
     });
   }
