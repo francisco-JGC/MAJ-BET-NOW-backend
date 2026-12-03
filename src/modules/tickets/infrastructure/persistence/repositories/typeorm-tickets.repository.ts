@@ -243,6 +243,10 @@ export class TypeOrmTicketsRepository implements TicketsRepository {
     if (filters.status) {
       qb.andWhere('t.status = :status', { status: filters.status });
     }
+    // Rango de sorteo (`drawAt`) y rango de creación (`createdAt`) son
+    // filtros INDEPENDIENTES, cada uno en su propia cadena. Antes colgaban
+    // de un mismo if/else-if, así que pasar drawFrom/drawTo descartaba
+    // silenciosamente from/to. El `drawTime` de más abajo también va aparte.
     if (filters.drawFrom && filters.drawTo) {
       qb.andWhere('t.drawAt BETWEEN :drawFrom AND :drawTo', {
         drawFrom: filters.drawFrom,
@@ -252,7 +256,9 @@ export class TypeOrmTicketsRepository implements TicketsRepository {
       qb.andWhere('t.drawAt >= :drawFrom', { drawFrom: filters.drawFrom });
     } else if (filters.drawTo) {
       qb.andWhere('t.drawAt <= :drawTo', { drawTo: filters.drawTo });
-    } else if (filters.from && filters.to) {
+    }
+
+    if (filters.from && filters.to) {
       qb.andWhere('t.createdAt BETWEEN :from AND :to', {
         from: filters.from,
         to: filters.to,
