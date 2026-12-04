@@ -15,6 +15,10 @@ import {
   FOLIO_GENERATOR,
   type FolioGenerator,
 } from '../../../tickets/application/ports/folio-generator.port';
+import {
+  MAX_FOLIO_ATTEMPTS,
+  isDuplicateFolioError,
+} from '../../../tickets/application/services/folio-collision';
 import { Ticket } from '../../../tickets/domain/entities/ticket.entity';
 import { TicketLine } from '../../../tickets/domain/value-objects/ticket-line';
 import {
@@ -79,20 +83,41 @@ export class RouletteAccounting {
         }),
     );
 
-    const ticket = Ticket.create({
-      folio: this.folio.generate(),
-      gameId: game.id,
-      salePointId: play.salePointId,
-      sellerId: play.playerId,
-      client: null,
-      lines,
-      drawAt,
-      // No hay ventana de cierre: el sorteo ocurre en el mismo instante.
-      cutoffMinutes: 0,
-      clientRequestId: play.id,
-    });
+    // Fábrica: cada llamada produce un folio nuevo. Se reconstruye entero
+    // en cada reintento porque `Ticket.folio` es de solo lectura — y como
+    // no se persistió nada, descartar el objeto no cuesta nada.
+    const buildTicket = (): Ticket =>
+      Ticket.create({
+        folio: this.folio.generate(),
+        gameId: game.id,
+        salePointId: play.salePointId,
+        sellerId: play.playerId,
+        client: null,
+        lines,
+        drawAt,
+        // No hay ventana de cierre: el sorteo ocurre en el mismo instante.
+        cutoffMinutes: 0,
+        clientRequestId: play.id,
+      });
 
-    await this.tickets.save(ticket);
+    // Este es el SEGUNDO camino que emite folios contra `tickets` (el otro
+    // es `CreateTicket`), y comparte el mismo índice único. Sin reintento,
+    // un choque tumbaba el giro con un 500 — y peor: `reserveDrawSlot` ya
+    // dejó commiteado el `draw_result`, así que quedaba un sorteo huérfano
+    // con número ganador y sin boleto.
+    let ticket = buildTicket();
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await this.tickets.save(ticket);
+        break;
+      } catch (err) {
+        if (isDuplicateFolioError(err) && attempt < MAX_FOLIO_ATTEMPTS) {
+          ticket = buildTicket();
+          continue;
+        }
+        throw err;
+      }
+    }
     return ticket.folio;
   }
 

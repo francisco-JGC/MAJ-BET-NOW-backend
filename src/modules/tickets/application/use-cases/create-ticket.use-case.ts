@@ -65,6 +65,10 @@ import {
 } from '../../domain/repositories/tickets.repository';
 import { TicketLine } from '../../domain/value-objects/ticket-line';
 import type { CreateTicketApplicationInput } from '../dtos/create-ticket.input';
+import {
+  MAX_FOLIO_ATTEMPTS,
+  isDuplicateFolioError,
+} from '../services/folio-collision';
 import { toTicketOutput, type TicketOutput } from '../dtos/ticket.output';
 import {
   FOLIO_GENERATOR,
@@ -197,40 +201,61 @@ export class CreateTicket implements UseCase<CreateTicketApplicationInput, Ticke
     );
 
 
-    const ticket = Ticket.create({
-      folio: this.folio.generate(),
-      gameId: input.gameId,
-      salePointId: input.salePointId,
-      sellerId: input.sellerId,
-      client: this.cleanClient(input.client),
-      lines,
-      drawAt: draw.drawAt,
-      cutoffMinutes: draw.cutoffMinutes,
-      clientRequestId: input.clientRequestId ?? null,
-    });
+    // Fábrica: cada llamada produce un folio nuevo. Se reconstruye entero
+    // en cada reintento porque `Ticket.folio` es de solo lectura — y como
+    // no se persistió nada, descartar el objeto no cuesta nada.
+    const buildTicket = (): Ticket =>
+      Ticket.create({
+        folio: this.folio.generate(),
+        gameId: input.gameId,
+        salePointId: input.salePointId,
+        sellerId: input.sellerId,
+        client: this.cleanClient(input.client),
+        lines,
+        drawAt: draw.drawAt,
+        cutoffMinutes: draw.cutoffMinutes,
+        clientRequestId: input.clientRequestId ?? null,
+      });
 
-    this.logger.log(
-      `create-ticket: Ticket.create() OK — folio=${ticket.folio} id=${ticket.id} lines=${ticket.lines.length} total=${ticket.total}`,
-    );
+    let ticket = buildTicket();
 
-    try {
-      await this.tickets.save(ticket);
-      this.logger.log(`create-ticket: ticket guardado exitosamente — folio=${ticket.folio}`);
-    } catch (err) {
-      this.logger.error(
-        `create-ticket: error al guardar folio=${ticket.folio} — ${(err as Error).message}`,
+    for (let attempt = 1; ; attempt++) {
+      // Dentro del bucle: tras un reintento el folio y el id cambian, y un
+      // log fuera seguiría anunciando los del intento descartado — justo el
+      // rastro que hace falta para diagnosticar un choque de folio.
+      this.logger.log(
+        `create-ticket: Ticket.create() OK — folio=${ticket.folio} id=${ticket.id} lines=${ticket.lines.length} total=${ticket.total}`,
       );
-      // Race: dos requests con el mismo `clientRequestId` entraron en
-      // paralelo (ambos pasaron el lookup inicial), el segundo choca con
-      // el UNIQUE parcial. Devolvemos el ticket ganador (el primero) para
-      // que el cliente reciba una respuesta útil en vez de un 500.
-      if (input.clientRequestId && this.isDuplicateRequestIdError(err)) {
-        const existing = await this.tickets.findByClientRequestId(
-          input.clientRequestId,
+      try {
+        await this.tickets.save(ticket);
+        this.logger.log(`create-ticket: ticket guardado exitosamente — folio=${ticket.folio}`);
+        break;
+      } catch (err) {
+        this.logger.error(
+          `create-ticket: error al guardar folio=${ticket.folio} — ${(err as Error).message}`,
         );
-        if (existing) return toTicketOutput(existing);
+        // Race: dos requests con el mismo `clientRequestId` entraron en
+        // paralelo (ambos pasaron el lookup inicial), el segundo choca con
+        // el UNIQUE parcial. Devolvemos el ticket ganador (el primero) para
+        // que el cliente reciba una respuesta útil en vez de un 500.
+        if (input.clientRequestId && this.isDuplicateRequestIdError(err)) {
+          const existing = await this.tickets.findByClientRequestId(
+            input.clientRequestId,
+          );
+          if (existing) return toTicketOutput(existing);
+        }
+        // Folio repetido: la venta es válida, solo hubo mala suerte. Antes
+        // esto tumbaba la venta con un 500. `save()` abre su propia
+        // transacción, así que el rollback no contamina el reintento.
+        if (isDuplicateFolioError(err) && attempt < MAX_FOLIO_ATTEMPTS) {
+          this.logger.warn(
+            `create-ticket: folio ${ticket.folio} ya existía — reintento ${attempt}/${MAX_FOLIO_ATTEMPTS - 1}`,
+          );
+          ticket = buildTicket();
+          continue;
+        }
+        throw err;
       }
-      throw err;
     }
     return toTicketOutput(ticket);
   }
