@@ -6,6 +6,10 @@ import { CreateDrawSchedule } from './application/use-cases/create-draw-schedule
 import { CreateGame } from './application/use-cases/create-game.use-case';
 import { DeleteDrawResult } from './application/use-cases/delete-draw-result.use-case';
 import { DeleteDrawSchedule } from './application/use-cases/delete-draw-schedule.use-case';
+import {
+  RestoreGameScheduleDefaults,
+  SaveGameScheduleDefaults,
+} from './application/use-cases/game-schedule-defaults.use-case';
 import { FindGameBySlug } from './application/use-cases/find-game-by-slug.use-case';
 import { ListDrawResults } from './application/use-cases/list-draw-results.use-case';
 import { ListDrawSchedules } from './application/use-cases/list-draw-schedules.use-case';
@@ -25,6 +29,7 @@ import { DrawResultsController } from './infrastructure/http/controllers/draw-re
 import { DrawSchedulesController } from './infrastructure/http/controllers/draw-schedules.controller';
 import { GamesController } from './infrastructure/http/controllers/games.controller';
 import { DrawResultOrmEntity } from './infrastructure/persistence/entities/draw-result.orm-entity';
+import { DrawScheduleDefaultOrmEntity } from './infrastructure/persistence/entities/draw-schedule-default.orm-entity';
 import { DrawScheduleOrmEntity } from './infrastructure/persistence/entities/draw-schedule.orm-entity';
 import { GameOrmEntity } from './infrastructure/persistence/entities/game.orm-entity';
 import { TypeOrmDrawResultsRepository } from './infrastructure/persistence/repositories/typeorm-draw-results.repository';
@@ -36,6 +41,7 @@ import { TypeOrmGamesRepository } from './infrastructure/persistence/repositorie
     TypeOrmModule.forFeature([
       GameOrmEntity,
       DrawScheduleOrmEntity,
+      DrawScheduleDefaultOrmEntity,
       DrawResultOrmEntity,
     ]),
   ],
@@ -66,6 +72,8 @@ import { TypeOrmGamesRepository } from './infrastructure/persistence/repositorie
     CreateDrawSchedule,
     UpdateDrawSchedule,
     DeleteDrawSchedule,
+    RestoreGameScheduleDefaults,
+    SaveGameScheduleDefaults,
     CreateDrawResult,
     UpdateDrawResult,
     DeleteDrawResult,

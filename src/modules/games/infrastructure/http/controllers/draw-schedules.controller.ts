@@ -15,6 +15,11 @@ import { UserRole } from '../../../../users/domain/value-objects/user-role';
 import type { DrawScheduleOutput } from '../../../application/dtos/draw-schedule.output';
 import { CreateDrawSchedule } from '../../../application/use-cases/create-draw-schedule.use-case';
 import { DeleteDrawSchedule } from '../../../application/use-cases/delete-draw-schedule.use-case';
+import {
+  RestoreGameScheduleDefaults,
+  SaveGameScheduleDefaults,
+  type GameScheduleDefaultsOutput,
+} from '../../../application/use-cases/game-schedule-defaults.use-case';
 import { ListDrawSchedules } from '../../../application/use-cases/list-draw-schedules.use-case';
 import { UpdateDrawSchedule } from '../../../application/use-cases/update-draw-schedule.use-case';
 import { CreateDrawScheduleHttpDto } from '../dtos/create-draw-schedule-http.dto';
@@ -27,6 +32,8 @@ export class DrawSchedulesController {
     private readonly createDrawSchedule: CreateDrawSchedule,
     private readonly updateDrawSchedule: UpdateDrawSchedule,
     private readonly deleteDrawSchedule: DeleteDrawSchedule,
+    private readonly restoreDefaults: RestoreGameScheduleDefaults,
+    private readonly saveDefaults: SaveGameScheduleDefaults,
   ) {}
 
   @Get('games/:gameId/schedules')
@@ -34,6 +41,27 @@ export class DrawSchedulesController {
     @Param('gameId', new ParseUUIDPipe()) gameId: string,
   ): Promise<DrawScheduleOutput[]> {
     return this.listDrawSchedules.execute(gameId);
+  }
+
+  /// Vuelve los horarios del juego a su configuración por defecto.
+  /// Solo admin: redefine los sorteos de TODOS los puestos a la vez.
+  @Post('games/:gameId/schedules/restore-defaults')
+  @Roles(UserRole.ADMIN)
+  @HttpCode(200)
+  restore(
+    @Param('gameId', new ParseUUIDPipe()) gameId: string,
+  ): Promise<GameScheduleDefaultsOutput> {
+    return this.restoreDefaults.execute({ gameId });
+  }
+
+  /// Fija los horarios actuales como el nuevo por defecto.
+  @Post('games/:gameId/schedules/save-as-default')
+  @Roles(UserRole.ADMIN)
+  @HttpCode(200)
+  saveAsDefault(
+    @Param('gameId', new ParseUUIDPipe()) gameId: string,
+  ): Promise<GameScheduleDefaultsOutput> {
+    return this.saveDefaults.execute({ gameId });
   }
 
   @Post('games/:gameId/schedules')
